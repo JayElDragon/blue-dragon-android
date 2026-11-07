@@ -1,0 +1,5 @@
+// Top-level build file. Individual module build files (app/build.gradle)
+// declare their own dependencies -- nothing shared needs to live here yet.
+plugins {
+    id 'com.android.application' version '8.5.2' apply false
+}

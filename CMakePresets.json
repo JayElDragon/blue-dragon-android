@@ -1,0 +1,381 @@
+{
+    "version": 3,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 21,
+        "patch": 0
+    },
+    "configurePresets": [
+        {
+            "name": "base",
+            "hidden": true,
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/out/build/${presetName}",
+            "cacheVariables": {
+                "CMAKE_C_COMPILER": "clang",
+                "CMAKE_CXX_COMPILER": "clang++"
+            }
+        },
+        {
+            "name": "windows-base",
+            "hidden": true,
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_TOOLCHAIN_FILE": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
+                "VCPKG_TARGET_TRIPLET": "x64-windows-static"
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            }
+        },
+        {
+            "name": "linux-base",
+            "hidden": true,
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_LINKER_TYPE": "LLD"
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            }
+        },
+        {
+            "name": "mac-base",
+            "hidden": true,
+            "inherits": "base",
+            "cacheVariables": {
+                "CMAKE_OSX_DEPLOYMENT_TARGET": "13.3"
+            },
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Darwin"
+            }
+        },
+        {
+            "name": "mac-arm64-base",
+            "hidden": true,
+            "inherits": "mac-base",
+            "cacheVariables": {
+                "CMAKE_OSX_ARCHITECTURES": "arm64"
+            }
+        },
+        {
+            "name": "mac-amd64-base",
+            "hidden": true,
+            "inherits": "mac-base",
+            "cacheVariables": {
+                "CMAKE_OSX_ARCHITECTURES": "x86_64"
+            }
+        },
+        {
+            "name": "debug",
+            "hidden": true,
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug"
+            }
+        },
+        {
+            "name": "relwithdebinfo",
+            "hidden": true,
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo"
+            }
+        },
+        {
+            "name": "release",
+            "hidden": true,
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_MSVC_DEBUG_INFORMATION_FORMAT": "Embedded",
+                "CMAKE_C_FLAGS_RELEASE": "-O3 -g -DNDEBUG",
+                "CMAKE_CXX_FLAGS_RELEASE": "-O3 -g -DNDEBUG"
+            }
+        },
+        {
+            "name": "vulkan",
+            "hidden": true,
+            "cacheVariables": {
+                "REBLUE_D3D12": "OFF"
+            }
+        },
+        {
+            "name": "android-base",
+            "hidden": true,
+            "inherits": "vulkan",
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/out/build/${presetName}",
+            "toolchainFile": "$env{ANDROID_NDK_ROOT}/build/cmake/android.toolchain.cmake",
+            "cacheVariables": {
+                "ANDROID_ABI": "arm64-v8a",
+                "ANDROID_PLATFORM": "android-28",
+                "ANDROID_STL": "c++_shared",
+                "REBLUE_BUILD_INSTALLER": "ON",
+                "REBLUE_STUB_SHADER_CACHE": "OFF",
+                "REXSDK_DIR": "${sourceDir}/thirdparty/rexglue-sdk",
+                "ANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES": "ON"
+            }
+        },
+        {
+            "name": "win-amd64-debug",
+            "displayName": "Windows AMD64 Debug",
+            "inherits": [
+                "debug",
+                "windows-base"
+            ]
+        },
+        {
+            "name": "win-amd64-release",
+            "displayName": "Windows AMD64 Release",
+            "inherits": [
+                "release",
+                "windows-base"
+            ]
+        },
+        {
+            "name": "win-amd64-relwithdebinfo",
+            "displayName": "Windows AMD64 RelWithDebInfo",
+            "inherits": [
+                "relwithdebinfo",
+                "windows-base"
+            ]
+        },
+        {
+            "name": "win-vk-debug",
+            "displayName": "Windows AMD64 Debug (Vulkan)",
+            "inherits": [
+                "vulkan",
+                "debug",
+                "windows-base"
+            ]
+        },
+        {
+            "name": "win-vk-release",
+            "displayName": "Windows AMD64 Release (Vulkan)",
+            "inherits": [
+                "vulkan",
+                "release",
+                "windows-base"
+            ]
+        },
+        {
+            "name": "win-vk-relwithdebinfo",
+            "displayName": "Windows AMD64 RelWithDebInfo (Vulkan)",
+            "inherits": [
+                "vulkan",
+                "relwithdebinfo",
+                "windows-base"
+            ]
+        },
+        {
+            "name": "linux-amd64-debug",
+            "displayName": "Linux AMD64 Debug",
+            "inherits": [
+                "debug",
+                "linux-base"
+            ]
+        },
+        {
+            "name": "linux-amd64-release",
+            "displayName": "Linux AMD64 Release",
+            "inherits": [
+                "release",
+                "linux-base"
+            ]
+        },
+        {
+            "name": "linux-amd64-relwithdebinfo",
+            "displayName": "Linux AMD64 RelWithDebInfo",
+            "inherits": [
+                "relwithdebinfo",
+                "linux-base"
+            ]
+        },
+        {
+            "name": "linux-arm64-debug",
+            "displayName": "Linux ARM64 Debug",
+            "inherits": [
+                "debug",
+                "linux-base"
+            ]
+        },
+        {
+            "name": "linux-arm64-release",
+            "displayName": "Linux ARM64 Release",
+            "inherits": [
+                "release",
+                "linux-base"
+            ]
+        },
+        {
+            "name": "linux-arm64-relwithdebinfo",
+            "displayName": "Linux ARM64 RelWithDebInfo",
+            "inherits": [
+                "relwithdebinfo",
+                "linux-base"
+            ]
+        },
+        {
+            "name": "android-debug",
+            "displayName": "Android ARM64 Debug",
+            "inherits": [
+                "debug",
+                "android-base"
+            ]
+        },
+        {
+            "name": "android-release",
+            "displayName": "Android ARM64 Release",
+            "inherits": [
+                "release",
+                "android-base"
+            ]
+        },
+        {
+            "name": "android-relwithdebinfo",
+            "displayName": "Android ARM64 RelWithDebInfo",
+            "inherits": [
+                "relwithdebinfo",
+                "android-base"
+            ]
+        },
+        {
+            "name": "mac-arm64-debug",
+            "displayName": "macOS ARM64 Debug",
+            "inherits": [
+                "debug",
+                "mac-arm64-base"
+            ]
+        },
+        {
+            "name": "mac-arm64-release",
+            "displayName": "macOS ARM64 Release",
+            "inherits": [
+                "release",
+                "mac-arm64-base"
+            ]
+        },
+        {
+            "name": "mac-arm64-relwithdebinfo",
+            "displayName": "macOS ARM64 RelWithDebInfo",
+            "inherits": [
+                "relwithdebinfo",
+                "mac-arm64-base"
+            ]
+        },
+        {
+            "name": "mac-amd64-debug",
+            "displayName": "macOS AMD64 Debug",
+            "inherits": [
+                "debug",
+                "mac-amd64-base"
+            ]
+        },
+        {
+            "name": "mac-amd64-release",
+            "displayName": "macOS AMD64 Release",
+            "inherits": [
+                "release",
+                "mac-amd64-base"
+            ]
+        },
+        {
+            "name": "mac-amd64-relwithdebinfo",
+            "displayName": "macOS AMD64 RelWithDebInfo",
+            "inherits": [
+                "relwithdebinfo",
+                "mac-amd64-base"
+            ]
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "win-amd64-debug",
+            "configurePreset": "win-amd64-debug"
+        },
+        {
+            "name": "win-amd64-release",
+            "configurePreset": "win-amd64-release"
+        },
+        {
+            "name": "win-amd64-relwithdebinfo",
+            "configurePreset": "win-amd64-relwithdebinfo"
+        },
+        {
+            "name": "win-vk-debug",
+            "configurePreset": "win-vk-debug"
+        },
+        {
+            "name": "win-vk-release",
+            "configurePreset": "win-vk-release"
+        },
+        {
+            "name": "win-vk-relwithdebinfo",
+            "configurePreset": "win-vk-relwithdebinfo"
+        },
+        {
+            "name": "linux-amd64-debug",
+            "configurePreset": "linux-amd64-debug"
+        },
+        {
+            "name": "linux-amd64-release",
+            "configurePreset": "linux-amd64-release"
+        },
+        {
+            "name": "linux-amd64-relwithdebinfo",
+            "configurePreset": "linux-amd64-relwithdebinfo"
+        },
+        {
+            "name": "linux-arm64-debug",
+            "configurePreset": "linux-arm64-debug"
+        },
+        {
+            "name": "linux-arm64-release",
+            "configurePreset": "linux-arm64-release"
+        },
+        {
+            "name": "linux-arm64-relwithdebinfo",
+            "configurePreset": "linux-arm64-relwithdebinfo"
+        },
+        {
+            "name": "android-debug",
+            "configurePreset": "android-debug"
+        },
+        {
+            "name": "android-release",
+            "configurePreset": "android-release"
+        },
+        {
+            "name": "android-relwithdebinfo",
+            "configurePreset": "android-relwithdebinfo"
+        },
+        {
+            "name": "mac-arm64-debug",
+            "configurePreset": "mac-arm64-debug"
+        },
+        {
+            "name": "mac-arm64-release",
+            "configurePreset": "mac-arm64-release"
+        },
+        {
+            "name": "mac-arm64-relwithdebinfo",
+            "configurePreset": "mac-arm64-relwithdebinfo"
+        },
+        {
+            "name": "mac-amd64-debug",
+            "configurePreset": "mac-amd64-debug"
+        },
+        {
+            "name": "mac-amd64-release",
+            "configurePreset": "mac-amd64-release"
+        },
+        {
+            "name": "mac-amd64-relwithdebinfo",
+            "configurePreset": "mac-amd64-relwithdebinfo"
+        }
+    ]
+}

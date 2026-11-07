@@ -1,0 +1,58 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.zolaware.reblue'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.zolaware.reblue"
+        // API 26+ so AndroidInitialize()'s libandroid dlsym'd symbols
+        // (ASharedMemory_create) and pthread_getname_np are guaranteed
+        // present -- see memory_posix.cpp / threading_posix.cpp.
+        minSdk 28
+        targetSdk 34
+        versionCode 1
+        versionName "0.1"
+
+        // Only arm64-v8a is built by the CMake preset today, so that's the
+        // only slice Gradle needs to package.
+        ndk {
+            abiFilters "arm64-v8a"
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    packaging {
+        jniLibs { useLegacyPackaging true }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    // libreblue.so / librexruntime.so are prebuilt by the existing CMake
+    // preset (out/build/android-release), not by Gradle -- see the README
+    // in this folder for the copy step. Keeping CMake out of Gradle avoids
+    // stacking a second, separate NDK/toolchain configuration on top of the
+    // one that's already been fought into working shape.
+    sourceSets {
+        main {
+            jniLibs.srcDirs = ["src/main/jniLibs"]
+        }
+    }
+}
+
+dependencies {
+    // SDLActivity.java and friends come from the vendored SDL3 checkout's
+    // own android-project template (see the README) -- they get copied
+    // straight into src/main/java, so no separate SDL dependency is
+    // declared here.
+}
