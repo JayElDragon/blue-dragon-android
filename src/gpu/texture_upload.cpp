@@ -346,4 +346,47 @@ void UploadTextureFromMapped(GuestTexture *tex) {
   tex->layout = plume::RenderTextureLayout::SHADER_READ;
 }
 
+bool UploadBCLevel(GuestTexture *tex, u32 mip, const void *block_data,
+                   size_t block_data_size, u32 width, u32 height,
+                   u32 row_width_texels) {
+  BD_CPU_ZONE("UploadBCLevel");
+  if (!tex || !tex->texture || !block_data || !block_data_size)
+    return false;
+  auto &s = state();
+  std::lock_guard lock(s.mutex);
+  if (!s.ready)
+    return false;
+  BeginCommandList(s);
+  if (!s.command_list_open)
+    return false;
+
+  DetachSourceSurfaceLocked(s, tex);
+
+  ConstantAllocation up = UploadHostBytes(
+      block_data, static_cast<u32>(block_data_size), 0x200);
+  if (!up.memory)
+    return false;
+
+  plume::RenderTextureBarrier pre(tex->texture,
+                                  plume::RenderTextureLayout::COPY_DEST);
+  s.command_list->barriers(plume::RenderBarrierStage::COPY, &pre, 1);
+  NoteBarrierCall(1, BarrierSite::TexUpload);
+  MarkInter(s.command_list);
+  tex->layout = plume::RenderTextureLayout::COPY_DEST;
+
+  s.command_list->copyTextureRegion(
+      plume::RenderTextureCopyLocation::Subresource(tex->texture, mip),
+      plume::RenderTextureCopyLocation::PlacedFootprint(
+          up.ref.ref, tex->format, width, height, 1, row_width_texels,
+          up.ref.offset));
+
+  plume::RenderTextureBarrier post(tex->texture,
+                                   plume::RenderTextureLayout::SHADER_READ);
+  s.command_list->barriers(plume::RenderBarrierStage::GRAPHICS, &post, 1);
+  NoteBarrierCall(1, BarrierSite::TexUpload);
+  MarkInter(s.command_list);
+  tex->layout = plume::RenderTextureLayout::SHADER_READ;
+  return true;
+}
+
 } // namespace bd::gpu
