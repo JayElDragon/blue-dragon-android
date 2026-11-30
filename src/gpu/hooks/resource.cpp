@@ -7,8 +7,15 @@
  * @license   BSD 3-Clause License
  *            See LICENSE file in the project root for full license text.
  */
+#include <algorithm>
+#include <atomic>
 #include <cstring>
 #include <mutex>
+#include <vector>
+
+#include <rex/graphics/pipeline/texture/conversion.h>
+#include <rex/graphics/pipeline/texture/util.h>
+#include <rex/graphics/xenos.h>
 #include <unordered_set>
 
 #include <rex/hook.h>
@@ -43,6 +50,16 @@ struct LoadTextureResource {
 };
 static_assert(offsetof(LoadTextureResource, textureVa) == 0xBC);
 static_assert(offsetof(LoadTextureResource, xphysicalData) == 0xC4);
+
+// Xenos GPUTEXTUREFORMAT (low six bits of a D3DFORMAT) k_DXT1/k_DXT2_3/k_DXT4_5.
+bool IsGuestDxt(u32 d3d_format) {
+  const u32 f = d3d_format & 0x3Fu;
+  return f == 0x12u || f == 0x13u || f == 0x14u;
+}
+
+// Guest VA of the asset basename bdAllocRenderBuffer is loading on this thread,
+// or 0 outside it. Only read to name a texture whose format has no host mapping.
+thread_local u32 g_alloc_render_buffer_name = 0;
 
 bd::gpu::GuestTexture *D3DDevice_CreateSurface_hook(u32 width, u32 height,
                                                     u32 format,
@@ -90,7 +107,19 @@ bd::gpu::GuestTexture *D3DDevice_CreateTexture_hook(u32 width, u32 height,
   bd::gpu::InitResourceHeader(texture->x360.as_texture.resource,
                               bd::gpu::D3DResourceType::kTexture);
 
-  const plume::RenderFormat plume_format = bd::gpu::ConvertGuestFormat(format);
+  plume::RenderFormat plume_format = bd::gpu::ConvertGuestFormat(format);
+  // A DDS through bdCreateTextureFromMemory asks for its DXT format here (the
+  // native malloc branch never does). Back it with the matching BC format so
+  // the D3DX load below has a host texture to fill.
+  if (plume_format == plume::RenderFormat::UNKNOWN && IsGuestDxt(format))
+    bd::gpu::BCFormatFromGuestByte(format & 0x3Fu, plume_format);
+  if (plume_format == plume::RenderFormat::UNKNOWN) {
+    const u32 name = g_alloc_render_buffer_name;
+    BD_WARN("CreateTexture: no host format for 0x{:08X} ({}x{}, {} level(s)), "
+            "asset '{}'; texture stays blank",
+            format, width, height, levels,
+            name ? bd::mem::str(name) : "<not from bdAllocRenderBuffer>");
+  }
   plume::RenderTextureDesc desc;
   desc.dimension = (rtype == bd::gpu::ResourceType::VolumeTexture)
                        ? plume::RenderTextureDimension::TEXTURE_3D
@@ -550,12 +579,116 @@ REX_EXTERN(__imp__bdAllocRenderBuffer);
 REX_HOOK_RAW(bdAllocRenderBuffer) {
   // r3 is the asset basename, kept so a reject names the dropped texture.
   const u32 name = ctx.r3.u32;
+  g_alloc_render_buffer_name = name;
   __imp__bdAllocRenderBuffer(ctx, base);
+  g_alloc_render_buffer_name = 0;
   const u32 result = ctx.r3.u32;
   if (result &&
       !bd::gpu::HostResourceHeap::FromGuest<bd::gpu::GuestTexture>(result)) {
     bd::gpu::GetOrCreateNativeMirror(result, name);
   }
+}
+
+namespace {
+
+// D3DXLoadSurfaceFromMemory (sub_82494360) for a DXT source into a DXT texture
+// created by D3DDevice_CreateTexture_hook: copies the source blocks, untiling
+// a tiled source and applying its Xenos endian swap, and uploads them straight
+// into the host BC texture. The guest's own path for these (Nowloading_xx.dds,
+// the title menu's *_logo_xx.dds: linear DXT into tiled DXT) sizes its staging
+// buffer to 0 and tiles through a null pointer, and its output would have no
+// host upload anyway. Returns false when the call is not one this handles.
+bool LoadDxtSurfaceFromMemory(bd::gpu::GuestTexture &tex,
+                              const bd::gpu::D3DSurface &dest,
+                              const PPCContext &ctx) {
+  namespace tu = rex::graphics::texture_util;
+  namespace tc = rex::graphics::texture_conversion;
+  const u32 src_va = ctx.r6.u32;
+  const u32 src_format = ctx.r7.u32;
+  const u32 src_pitch = ctx.r8.u32; // bytes per row of blocks
+  if (ctx.r5.u32 != 0 || !src_va || !src_pitch)
+    return false; // partial dest rect: not needed by any caller seen so far
+  const u32 fmt = src_format & 0x3Fu;
+  if (!IsGuestDxt(src_format) || fmt != (tex.guestFormat & 0x3Fu))
+    return false;
+
+  const u32 level = u32(dest.DepthInfo) >> 28;
+  const u32 w = std::max(1u, tex.width >> level);
+  const u32 h = std::max(1u, tex.height >> level);
+  i32 left = 0, top = 0;
+  if (ctx.r10.u32) {
+    left = i32(bd::mem::try_load<u32>(ctx.r10.u32 + 0));
+    top = i32(bd::mem::try_load<u32>(ctx.r10.u32 + 4));
+    const i32 right = i32(bd::mem::try_load<u32>(ctx.r10.u32 + 8));
+    const i32 bottom = i32(bd::mem::try_load<u32>(ctx.r10.u32 + 12));
+    if (right - left != i32(w) || bottom - top != i32(h) || (left | top) & 3)
+      return false;
+  }
+
+  const u32 bpb = fmt == 0x12u ? 8u : 16u;
+  const u32 bpb_log2 = fmt == 0x12u ? 3u : 4u;
+  const u32 bw = (w + 3) / 4, bh = (h + 3) / 4;
+  const u32 row_bytes = (bw * bpb + 255u) & ~255u;
+  const bool tiled = (src_format >> 8) & 1u;
+  const auto endian = static_cast<rex::graphics::xenos::Endian>(
+      (src_format >> 6) & 3u);
+  const u32 pitch_blocks = src_pitch / bpb;
+  const u32 tiled_pitch = (pitch_blocks + 31u) & ~31u;
+
+  const u8 *src = bd::mem::at<const u8>(src_va);
+  if (!src)
+    return false;
+  std::vector<u8> staging(size_t(row_bytes) * bh, 0u);
+  for (u32 by = 0; by < bh; ++by) {
+    for (u32 bx = 0; bx < bw; ++bx) {
+      const u32 sx = u32(left) / 4 + bx, sy = u32(top) / 4 + by;
+      const i64 so =
+          tiled ? i64(tu::GetTiledOffset2D(i32(sx), i32(sy), tiled_pitch,
+                                           bpb_log2))
+                : i64(sy) * src_pitch + i64(sx) * bpb;
+      if (so < 0)
+        continue;
+      tc::CopySwapBlock(endian, staging.data() + size_t(by) * row_bytes +
+                                    size_t(bx) * bpb,
+                        src + so, bpb);
+    }
+  }
+  return bd::gpu::UploadBCLevel(&tex, level, staging.data(), staging.size(),
+                                w, h, row_bytes / bpb * 4);
+}
+
+} // namespace
+
+// The D3DX surface loader bdCreateTextureFromMemory runs for a DDS
+// (D3DXLoadSurfaceFromMemory: r3 dest surface, r5 dest rect, r6 src texels,
+// r7 src format, r8 src pitch, r10 src rect). DXT destinations are loaded on
+// the host (LoadDxtSurfaceFromMemory). Any other destination with no host
+// format is skipped with success: it has nothing on the host to upload into,
+// and running the guest loader for it is what used to crash the process.
+REX_EXTERN(__imp__sub_82494360);
+REX_HOOK_RAW(sub_82494360) {
+  const auto *dest = bd::mem::at<const bd::gpu::D3DSurface>(ctx.r3.u32);
+  auto *tex = dest ? bd::gpu::ResolveGuestTexture(dest->SurfaceInfo) : nullptr;
+  if (tex && IsGuestDxt(tex->guestFormat) && tex->texture) {
+    if (!LoadDxtSurfaceFromMemory(*tex, *dest, ctx))
+      BD_WARN("D3DXLoadSurfaceFromMemory: DXT load not handled (dest 0x{:08X} "
+              "{}x{}, src format 0x{:08X}, dest rect {:08X}); texture left "
+              "unfilled",
+              tex->guestFormat, tex->width, tex->height, ctx.r7.u32,
+              ctx.r5.u32);
+    ctx.r3.u64 = 0; // S_OK
+    return;
+  }
+  if (tex && tex->format == plume::RenderFormat::UNKNOWN) {
+    static std::atomic<u32> logged{0};
+    if (logged.fetch_add(1, std::memory_order_relaxed) < 8)
+      BD_WARN("D3DXLoadSurfaceFromMemory: skipped, dest format 0x{:08X} has "
+              "no host mapping (src format 0x{:08X})",
+              tex->guestFormat, ctx.r7.u32);
+    ctx.r3.u64 = 0; // S_OK
+    return;
+  }
+  __imp__sub_82494360(ctx, base);
 }
 
 // LoadTexture__vf03 releases a texture resource object. A native malloc

@@ -38,6 +38,13 @@ GuestTexture *BuildBCMirrorTexture(u32 width, u32 height, u32 format,
                                    size_t block_data_size,
                                    u32 staging_row_bytes, u32 row_width_texels);
 
+// Uploads one already-untiled, 256-byte-row-aligned BC mip level into an
+// existing BC texture (e.g. a D3DDevice_CreateTexture DXT texture). Returns
+// false when the upload could not be recorded.
+bool UploadBCLevel(GuestTexture *tex, u32 mip, const void *block_data,
+                   size_t block_data_size, u32 width, u32 height,
+                   u32 row_width_texels);
+
 // levels[0] is the base.
 GuestTexture *BuildBCMirrorTexture2DMips(u32 width, u32 height, u32 format,
                                          const BCMipLevel *levels,
